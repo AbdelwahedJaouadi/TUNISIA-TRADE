@@ -1,11 +1,24 @@
-# TUNISIA TRADE
+# TUNISIA TRADE — prototype initial
 
-Prototype initial de gestion des produits, fournisseurs et bons de commande.
-
-Le prototype complet est fourni dans `TUNISIA-TRADE-prototype.zip`. Il s'agit d'une version frontend locale : les données sont stockées dans le navigateur (`localStorage`). L'API, MongoDB, l'authentification, les réceptions détaillées et l'envoi d'e-mails restent à développer avant une utilisation commerciale.
+Application React + Vite pour la gestion des produits, fournisseurs et bons de commande.
 
 ## Démarrage
-Extraire l'archive, puis exécuter `npm install` et `npm run dev` dans le dossier du projet.
+1. Installer Node.js 20+
+2. `npm install`
+3. `npm run dev`
 
-## Attention
-Les produits, fournisseurs, prix et taux fiscaux éventuellement préremplis sont des exemples de démonstration, pas des données commerciales vérifiées.
+## Build
+`npm run build`
+
+## Fonctionnalités du prototype
+- Tableau de bord
+- Catalogue de produits avec ajout/modification et export CSV
+- Répertoire fournisseurs
+- Association produit/fournisseur et prix CAD
+- Création de bon de commande avec TPS/TVQ configurables
+- Impression du bon de commande (choisir « Enregistrer au format PDF » dans la boîte d'impression)
+- Paramètres d'identité de l'entreprise et logo
+- Persistance locale via localStorage
+
+## Limites importantes
+Ce livrable est un prototype frontend local. Les données sont stockées dans le navigateur courant et ne sont pas synchronisées entre appareils. Il n'inclut pas encore d'API, de base MongoDB, d'authentification multi-utilisateur, de stockage serveur des logos/PDF ni d'envoi d'e-mails. Les taux fiscaux et produits de démonstration doivent être vérifiés avant toute utilisation commerciale.
