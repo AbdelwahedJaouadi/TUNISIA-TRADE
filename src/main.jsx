@@ -87,7 +87,7 @@ function Empty({text}){return <div className="empty"><Package size={25}/><span>{
 function Quick({icon,title,desc,click}){return <button className="quick" onClick={click}><span className="quick-icon">{icon}</span><span><b>{title}</b><small>{desc}</small></span><ChevronRight size={16}/></button>}
 function OrderTable({orders,printOrder}){return <div className="table-wrap"><table><thead><tr><th>N° commande</th><th>Date</th><th>Fournisseur</th><th>Montant CAD</th><th>Statut</th><th>Document</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td className="ref">{o.id}</td><td>{new Date(o.date).toLocaleDateString('fr-CA')}</td><td className="strong">{o.supplier?.name}</td><td className="strong">{money(o.totals.total)}</td><td><span className="pill amber">{o.status}</span></td><td><button className="text-btn" onClick={()=>printOrder(o)}><Printer size={15}/> PDF / Imprimer</button></td></tr>)}</tbody></table></div>}
 
-const API_BASE=(import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com").replace(/\\/$/,"");
+const API_BASE=import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com";
 function App(){
  const [token,setToken]=useState(()=>sessionStorage.getItem("tt-session")||"");
  const [user,setUser]=useState(null),[checking,setChecking]=useState(true);
