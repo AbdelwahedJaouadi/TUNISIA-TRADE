@@ -24,6 +24,31 @@ const nav = [
  ['Tableau de bord',LayoutDashboard],['Catalogue des produits',Package],['Fournisseurs',Truck],['Nouvelle commande',ShoppingCart],['Bons de commande',FileText],['Réceptions',PackageCheck],['Analyse des achats',ChartNoAxesCombined],['Paramètres',Settings]
 ];
 const money = n => new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(Number(n||0));
+const API_BASE=import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com";
+async function apiRequest(path,options={}){
+ const token=sessionStorage.getItem("tt-session");
+ const response=await fetch(API_BASE+"/api"+path,{...options,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(options.headers||{})}});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||"Erreur API ("+response.status+")");
+ return data;
+}
+const productFromApi=p=>({...p,mongoId:p._id,id:p.reference,pack:p.packageContent||""});
+const supplierFromApi=s=>({...s,mongoId:s._id,id:s.code,terms:s.paymentTerms||""});
+const linkFromApi=l=>({mongoId:l._id,supplierMongoId:l.supplier?._id,productMongoId:l.product?._id,supplierId:l.supplier?.code||"",productId:l.product?.reference||"",price:l.unitPrice,minQty:l.minimumQuantity||1});
+const productPayload=p=>({reference:String(p.id||"").trim(),name:String(p.name||"").trim(),category:String(p.category||"Autres").trim(),brand:p.brand||"",unit:p.unit||"Unité",packageContent:p.pack||"",barcode:p.barcode||"",active:p.active!==false});
+const supplierPayload=s=>({code:String(s.id||"").trim(),name:String(s.name||"").trim(),country:s.country||"Tunisie",city:s.city||"",email:s.email||"",phone:s.phone||"",address:s.address||"",paymentTerms:s.terms||"",active:s.active!==false});
+async function persistProduct(p){
+ const payload=productPayload(p);
+ const saved=p.mongoId?await apiRequest("/products/"+p.mongoId,{method:"PATCH",body:JSON.stringify(payload)}):await apiRequest("/products",{method:"POST",body:JSON.stringify(payload)});
+ return productFromApi(saved);
+}
+async function persistSupplier(s){
+ const payload=supplierPayload(s);
+ const saved=s.mongoId?await apiRequest("/suppliers/"+s.mongoId,{method:"PATCH",body:JSON.stringify(payload)}):await apiRequest("/suppliers",{method:"POST",body:JSON.stringify(payload)});
+ return supplierFromApi(saved);
+}
+async function ensureProductStored(p){return p.mongoId?p:await persistProduct(p);}
+async function ensureSupplierStored(s){return s.mongoId?s:await persistSupplier(s);}
 const load = (key, fallback) => {try {const v=localStorage.getItem('tt-'+key); return v?JSON.parse(v):fallback;}catch{return fallback;}};
 function DashboardApp({user,onLogout}){
  const [page,setPage]=useState('Tableau de bord'),[mobile,setMobile]=useState(false);
@@ -46,14 +71,30 @@ function DashboardApp({user,onLogout}){
  useEffect(()=>{localStorage.setItem('tt-orders',JSON.stringify(orders));},[orders]);
  useEffect(()=>{localStorage.setItem('tt-company',JSON.stringify(company));},[company]);
  useEffect(()=>{localStorage.setItem('tt-tax',JSON.stringify(tax));},[tax]);
+ useEffect(()=>{
+  let active=true;
+  (async()=>{
+   try{
+    const [remoteProducts,remoteSuppliers,remoteLinks]=await Promise.all([apiRequest("/products"),apiRequest("/suppliers"),apiRequest("/supplier-products")]);
+    if(!active)return;
+    if(!localStorage.getItem("tt-local-backup-before-mongodb")){
+     localStorage.setItem("tt-local-backup-before-mongodb",JSON.stringify({products:load("products",seedProducts),suppliers:load("suppliers",seedSuppliers),links:load("links",seedLinks),savedAt:new Date().toISOString()}));
+    }
+    if(remoteProducts.length)setProducts(remoteProducts.map(productFromApi));
+    if(remoteSuppliers.length)setSuppliers(remoteSuppliers.map(supplierFromApi));
+    if(remoteLinks.length)setLinks(remoteLinks.map(linkFromApi));
+   }catch(e){if(active)notify("Connexion aux données impossible : "+e.message);}
+  })();
+  return ()=>{active=false;};
+ },[]);
  const notify = msg=>{setNotice(msg);setTimeout(()=>setNotice(''),3000)};
  const openForm=(kind,item=null)=>{setEditing(item);setForm(item?{...item}:{});setModal(kind);};
  const addToCart=(productId)=>{const link=links.find(x=>x.productId===productId&&x.supplierId===selectedSupplier); if(!link){notify('Aucun prix fournisseur défini pour ce produit.');return;} setCart(old=>{const found=old.find(x=>x.productId===productId);return found?old.map(x=>x.productId===productId?{...x,qty:x.qty+1}:x):[...old,{productId,qty:1,price:link.price}];});};
  const totals=useMemo(()=>{const subtotal=cart.reduce((s,x)=>s+x.qty*x.price,0);const gst=subtotal*Number(tax.gst||0)/100;const qst=subtotal*Number(tax.qst||0)/100;return {subtotal,gst,qst,total:subtotal+gst+qst};},[cart,tax]);
  const visibleProducts=products.filter(p=>(p.name+' '+p.id+' '+p.category+' '+p.brand).toLowerCase().includes(search.toLowerCase()));
- const saveProduct=()=>{if(!form.name?.trim()){notify('Le nom du produit est obligatoire.');return;} if(editing)setProducts(a=>a.map(x=>x.id===editing.id?{...x,...form}:x));else setProducts(a=>[...a,{...form,id:'TT-'+String(Date.now()).slice(-6),active:true}]);setModal('');notify('Produit enregistré.');};
- const saveSupplier=()=>{if(!form.name?.trim()){notify('Le nom du fournisseur est obligatoire.');return;} if(editing)setSuppliers(a=>a.map(x=>x.id===editing.id?{...x,...form}:x));else setSuppliers(a=>[...a,{...form,id:'FOU-'+String(Date.now()).slice(-6)}]);setModal('');notify('Fournisseur enregistré.');};
- const saveLink=()=>{if(!form.productId||!form.supplierId){notify('Sélectionnez un produit et un fournisseur.');return;}setLinks(a=>[...a.filter(x=>!(x.productId===form.productId&&x.supplierId===form.supplierId)),{...form,price:Number(form.price||0),minQty:Number(form.minQty||1)}]);setModal('');notify('Prix fournisseur enregistré.');};
+ const saveProduct=async()=>{if(!form.name?.trim()){notify('Le nom du produit est obligatoire.');return;}const draft={...(editing||{}),...form,id:editing?.id||form.id||'TT-'+String(Date.now()).slice(-6),active:form.active!==false};try{const saved=await persistProduct(draft);setProducts(a=>editing?a.map(x=>x.id===editing.id?saved:x):[...a,saved]);setModal('');notify('Produit enregistré dans MongoDB.');}catch(e){notify('Échec de l’enregistrement : '+e.message);}};
+ const saveSupplier=async()=>{if(!form.name?.trim()){notify('Le nom du fournisseur est obligatoire.');return;}const draft={...(editing||{}),...form,id:editing?.id||form.id||'FOU-'+String(Date.now()).slice(-6)};try{const saved=await persistSupplier(draft);setSuppliers(a=>editing?a.map(x=>x.id===editing.id?saved:x):[...a,saved]);setModal('');notify('Fournisseur enregistré dans MongoDB.');}catch(e){notify('Échec de l’enregistrement : '+e.message);}};
+ const saveLink=async()=>{if(!form.productId||!form.supplierId){notify('Sélectionnez un produit et un fournisseur.');return;}const product=products.find(x=>x.id===form.productId),supplier=suppliers.find(x=>x.id===form.supplierId);if(!product||!supplier){notify('Produit ou fournisseur introuvable.');return;}try{const [storedProduct,storedSupplier]=await Promise.all([ensureProductStored(product),ensureSupplierStored(supplier)]);const saved=await apiRequest("/supplier-products",{method:"POST",body:JSON.stringify({product:storedProduct.mongoId,supplier:storedSupplier.mongoId,unitPrice:Number(form.price||0),minimumQuantity:Number(form.minQty||1)})});setProducts(a=>a.map(x=>x.id===product.id?storedProduct:x));setSuppliers(a=>a.map(x=>x.id===supplier.id?storedSupplier:x));setLinks(a=>[...a.filter(x=>!(x.productId===form.productId&&x.supplierId===form.supplierId)),linkFromApi({...saved,supplier:{_id:storedSupplier.mongoId,code:storedSupplier.id},product:{_id:storedProduct.mongoId,reference:storedProduct.id}})]);setModal('');notify('Prix fournisseur enregistré dans MongoDB.');}catch(e){notify('Échec de l’enregistrement : '+e.message);}};
  const placeOrder=()=>{if(!selectedSupplier||!cart.length){notify('Choisissez un fournisseur et au moins un produit.');return;}const s=suppliers.find(x=>x.id===selectedSupplier);const order={id:'BC-'+new Date().getFullYear()+'-'+String(orders.length+1).padStart(4,'0'),date:new Date().toISOString(),supplier:{...s},company:{...company},items:cart.map(x=>({...x,product:{...products.find(p=>p.id===x.productId)}})),tax:{...tax},totals:{...totals},status:'Brouillon'};setOrders(a=>[order,...a]);setCart([]);setPage('Bons de commande');notify('Bon de commande créé.');};
  const printOrder=o=>{const w=window.open('','_blank');if(!w){notify('Autorisez les fenêtres contextuelles pour imprimer le PDF.');return;}const rows=o.items.map(x=>`<tr><td>${x.product?.name||''}</td><td>${x.product?.unit||''}</td><td>${x.qty}</td><td>${money(x.price)}</td><td>${money(x.qty*x.price)}</td></tr>`).join('');w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${o.id}</title><style>body{font:14px Arial;margin:42px;color:#222}h1{color:#174b36}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{padding:10px;border-bottom:1px solid #ddd;text-align:left}th{background:#eef3ef}.total{margin:28px 0 0 auto;width:280px}.total div{display:flex;justify-content:space-between;padding:6px}.grand{font-size:20px;font-weight:bold;border-top:2px solid #174b36}@media print{button{display:none}}</style></head><body><h1>${o.company?.name||'TUNISIA TRADE'}</h1><p>${o.company?.address||''} ${o.company?.city||''} ${o.company?.postal||''}<br>${o.company?.phone||''} · ${o.company?.email||''}</p><h2>BON DE COMMANDE</h2><p><b>N° :</b> ${o.id}<br><b>Date :</b> ${new Date(o.date).toLocaleDateString('fr-CA')}<br><b>Fournisseur :</b> ${o.supplier?.name||''}<br>${o.supplier?.address||''} ${o.supplier?.city||''}</p><table><thead><tr><th>Produit</th><th>Unité</th><th>Qté</th><th>Prix unitaire</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><div class="total"><div><span>Sous-total</span><b>${money(o.totals.subtotal)}</b></div><div><span>TPS (${o.tax.gst}%)</span><b>${money(o.totals.gst)}</b></div><div><span>TVQ (${o.tax.qst}%)</span><b>${money(o.totals.qst)}</b></div><div class="grand"><span>Total CAD</span><b>${money(o.totals.total)}</b></div></div><p style="margin-top:55px">Signature : __________________________</p><script>window.onload=()=>window.print()</script></body></html>`);w.document.close();};
  const exportCSV=()=>{const csv=['Référence;Nom;Catégorie;Marque;Unité;Emballage;Code-barres',...products.map(p=>[p.id,p.name,p.category,p.brand,p.unit,p.pack,p.barcode].map(v=>String(v||'').replaceAll(';',',')).join(';'))].join('\\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='tunisia-trade-produits.csv';a.click();URL.revokeObjectURL(a.href);};
@@ -87,7 +128,6 @@ function Empty({text}){return <div className="empty"><Package size={25}/><span>{
 function Quick({icon,title,desc,click}){return <button className="quick" onClick={click}><span className="quick-icon">{icon}</span><span><b>{title}</b><small>{desc}</small></span><ChevronRight size={16}/></button>}
 function OrderTable({orders,printOrder}){return <div className="table-wrap"><table><thead><tr><th>N° commande</th><th>Date</th><th>Fournisseur</th><th>Montant CAD</th><th>Statut</th><th>Document</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td className="ref">{o.id}</td><td>{new Date(o.date).toLocaleDateString('fr-CA')}</td><td className="strong">{o.supplier?.name}</td><td className="strong">{money(o.totals.total)}</td><td><span className="pill amber">{o.status}</span></td><td><button className="text-btn" onClick={()=>printOrder(o)}><Printer size={15}/> PDF / Imprimer</button></td></tr>)}</tbody></table></div>}
 
-const API_BASE=import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com";
 function App(){
  const [token,setToken]=useState(()=>sessionStorage.getItem("tt-session")||"");
  const [user,setUser]=useState(null),[checking,setChecking]=useState(true);
