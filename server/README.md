@@ -1,18 +1,22 @@
 # TUNISIA TRADE API
 
-Private application API service for the TUNISIA TRADE frontend.
+Private Node.js/Express API for the TUNISIA TRADE frontend.
 
-## Runtime configuration
+## Required Render environment variables
+- `MONGODB_URI`: connection string scoped to database `TUNISIA-TRADE`.
+- `CLIENT_ORIGIN`: exact allowed frontend origin(s), comma-separated.
+- `NODE_ENV=production`
+- `JWT_SECRET`: random secret with at least 32 characters.
+- `BOOTSTRAP_TOKEN`: one-time secret for creating the first administrator.
 
-Set these values in the hosting provider's secret environment settings:
+## First administrator
+Send `POST /api/auth/bootstrap` with JSON `{ "email": "...", "password": "..." }` and header `x-bootstrap-token: <BOOTSTRAP_TOKEN>`. The endpoint locks automatically after the first user exists. Use a password of at least 12 characters. Never commit secrets.
 
-- `MONGODB_URI`: MongoDB connection string for the dedicated `TUNISIA-TRADE` database.
-- `CLIENT_ORIGIN`: allowed frontend origin, for example `https://tunisia-trade.onrender.com`.
-- `NODE_ENV`: `production`.
+## Current protected API
+- `POST /api/auth/login`, `GET /api/auth/me`
+- `GET/POST/PATCH /api/products`
+- `GET/POST/PATCH /api/suppliers`
+- `GET/POST /api/supplier-products`
+- `GET /api/audit` (admin only)
 
-The API exposes:
-- `GET /`: service identity.
-- `GET /health`: process liveness.
-- `GET /ready`: MongoDB readiness.
-
-Business data routes are intentionally not exposed yet. They must be implemented with authentication, authorization, validation, and audit logging before production use.
+Purchase-order and partial-receipt endpoints are not yet exposed. Their lifecycle, tax configuration and immutable company/tax snapshots must be implemented before orders can be issued.
