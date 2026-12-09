@@ -25,7 +25,7 @@ const nav = [
 ];
 const money = n => new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(Number(n||0));
 const load = (key, fallback) => {try {const v=localStorage.getItem('tt-'+key); return v?JSON.parse(v):fallback;}catch{return fallback;}};
-function App(){
+function DashboardApp({user,onLogout}){
  const [page,setPage]=useState('Tableau de bord'),[mobile,setMobile]=useState(false);
  const [products,setProducts]=useState(()=>load('products',seedProducts));
  const [suppliers,setSuppliers]=useState(()=>load('suppliers',seedSuppliers));
@@ -60,7 +60,7 @@ function App(){
  const title = nav.find(x=>x[0]===page);
  return <div className="app">
   <aside className={`sidebar ${mobile?'show':''}`}><div className="brand"><div className="brand-mark">TT</div><div><b>TUNISIA TRADE</b><small>ACHATS & FOURNISSEURS</small></div><button className="icon-btn close-nav" onClick={()=>setMobile(false)}><X size={18}/></button></div><div className="nav-label">MENU PRINCIPAL</div>{nav.map(([label,Icon])=><button key={label} className={`nav-item ${page===label?'active':''}`} onClick={()=>{setPage(label);setMobile(false);}}><Icon size={18}/><span>{label}</span><ChevronRight size={15} className="nav-chevron"/></button>)}<div className="sidebar-bottom"><span className="status-dot"/> Prototype local · CAD</div></aside>
-  <main className="main"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobile(true)}><Menu/></button><div className="crumb">TUNISIA TRADE <ChevronRight size={14}/><b>{page}</b></div><div className="top-right"><span className="currency">CAD $</span><div className="avatar">TT</div></div></header>
+  <main className="main"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setMobile(true)}><Menu/></button><div className="crumb">TUNISIA TRADE <ChevronRight size={14}/><b>{page}</b></div><div className="top-right"><span className="currency">CAD $</span><span className="auth-user">{user?.email||""}</span><button className="logout-btn" onClick={onLogout}>Déconnexion</button><div className="avatar">TT</div></div></header>
    <section className="content"><div className="page-head"><div><p className="eyebrow">GESTION COMMERCIALE</p><h1>{page}</h1><p className="subhead">{page==='Tableau de bord'?'Vue d’ensemble de votre activité d’achat.':page==='Paramètres'?'Identité de l’entreprise et règles fiscales.':'Gérez vos données et vos opérations commerciales.'}</p></div>{page==='Catalogue des produits'&&<button className="primary" onClick={()=>openForm('product')}><Plus size={17}/> Ajouter un produit</button>}{page==='Fournisseurs'&&<button className="primary" onClick={()=>openForm('supplier')}><Plus size={17}/> Ajouter un fournisseur</button>}</div>
    {page==='Tableau de bord'&&<><div className="stats"><Stat icon={<Package/>} label="Produits actifs" value={products.filter(x=>x.active).length}/><Stat icon={<Truck/>} label="Fournisseurs" value={suppliers.length}/><Stat icon={<FileText/>} label="Bons de commande" value={orders.length}/><Stat icon={<CircleDollarSign/>} label="Valeur des commandes" value={money(orders.reduce((s,o)=>s+o.totals.total,0))}/></div><div className="two-col"><div className="panel"><div className="panel-head"><h3>Commandes récentes</h3><button className="text-btn" onClick={()=>setPage('Bons de commande')}>Voir tout <ChevronRight size={15}/></button></div><OrderTable orders={orders.slice(0,5)} printOrder={printOrder}/>{!orders.length&&<Empty text="Aucune commande pour le moment."/>}</div><div className="panel"><div className="panel-head"><h3>Accès rapide</h3></div><Quick icon={<ShoppingCart/>} title="Créer une commande" desc="Sélectionner un fournisseur et ses produits" click={()=>setPage('Nouvelle commande')}/><Quick icon={<Package/>} title="Gérer le catalogue" desc="Ajouter ou modifier les références" click={()=>setPage('Catalogue des produits')}/><Quick icon={<Truck/>} title="Ajouter un fournisseur" desc="Enregistrer un nouveau partenaire" click={()=>openForm('supplier')}/></div></div><div className="notice-box"><b>À savoir</b><span>Les produits et fournisseurs affichés sont des exemples de démonstration. Remplacez-les par vos références et tarifs confirmés.</span></div></>}
    {page==='Catalogue des produits'&&<div className="panel"><div className="toolbar"><div className="search"><Search size={17}/><input placeholder="Rechercher un produit, une référence ou une catégorie..." value={search} onChange={e=>setSearch(e.target.value)}/></div><button className="secondary" onClick={exportCSV}><Download size={16}/> Exporter CSV</button></div><div className="table-wrap"><table><thead><tr><th>Référence</th><th>Produit</th><th>Catégorie</th><th>Marque</th><th>Unité</th><th>Emballage</th><th>Statut</th><th></th></tr></thead><tbody>{visibleProducts.map(p=><tr key={p.id}><td className="ref">{p.id}</td><td className="strong">{p.name}</td><td>{p.category}</td><td>{p.brand}</td><td>{p.unit}</td><td>{p.pack}</td><td><span className="pill green">{p.active?'Actif':'Inactif'}</span></td><td><button className="icon-btn" onClick={()=>openForm('product',p)}><Pencil size={15}/></button></td></tr>)}</tbody></table>{!visibleProducts.length&&<Empty text="Aucun produit trouvé."/ >}</div><p className="table-foot">{visibleProducts.length} produit(s) affiché(s) · Données de démonstration modifiables</p></div>}
@@ -86,4 +86,44 @@ function Field({label,value,change,type='text',disabled=false}){return <label cl
 function Empty({text}){return <div className="empty"><Package size={25}/><span>{text}</span></div>}
 function Quick({icon,title,desc,click}){return <button className="quick" onClick={click}><span className="quick-icon">{icon}</span><span><b>{title}</b><small>{desc}</small></span><ChevronRight size={16}/></button>}
 function OrderTable({orders,printOrder}){return <div className="table-wrap"><table><thead><tr><th>N° commande</th><th>Date</th><th>Fournisseur</th><th>Montant CAD</th><th>Statut</th><th>Document</th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td className="ref">{o.id}</td><td>{new Date(o.date).toLocaleDateString('fr-CA')}</td><td className="strong">{o.supplier?.name}</td><td className="strong">{money(o.totals.total)}</td><td><span className="pill amber">{o.status}</span></td><td><button className="text-btn" onClick={()=>printOrder(o)}><Printer size={15}/> PDF / Imprimer</button></td></tr>)}</tbody></table></div>}
+
+const API_BASE=(import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com").replace(/\\/$/,"");
+function App(){
+ const [token,setToken]=useState(()=>sessionStorage.getItem("tt-session")||"");
+ const [user,setUser]=useState(null),[checking,setChecking]=useState(true);
+ const [email,setEmail]=useState(""),[password,setPassword]=useState("");
+ const [busy,setBusy]=useState(false),[error,setError]=useState("");
+ useEffect(()=>{
+  let active=true;
+  if(!token){setChecking(false);setUser(null);return;}
+  fetch(API_BASE+"/api/auth/me",{headers:{Authorization:"Bearer "+token}})
+   .then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Session invalide");return d;})
+   .then(d=>{if(active){setUser(d.user);setChecking(false);}})
+   .catch(()=>{if(active){sessionStorage.removeItem("tt-session");setToken("");setUser(null);setChecking(false);}});
+  return ()=>{active=false;};
+ },[token]);
+ const login=async e=>{
+  e.preventDefault();setError("");setBusy(true);
+  try{
+   const r=await fetch(API_BASE+"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email.trim(),password})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(d.error||"Échec de connexion");
+   if(!d.token||!d.user)throw new Error("Réponse de connexion incomplète");
+   sessionStorage.setItem("tt-session",d.token);setUser(d.user);setToken(d.token);setPassword("");
+  }catch(err){setError(err.message||"Impossible de joindre le serveur.");}
+  finally{setBusy(false);}
+ };
+ const logout=()=>{sessionStorage.removeItem("tt-session");setToken("");setUser(null);setPassword("");setEmail("");setError("");};
+ if(checking)return <div className="auth-screen"><div className="auth-card"><div className="brand-mark auth-mark">TT</div><h1>Vérification de la session</h1><p>Connexion sécurisée à TUNISIA TRADE…</p></div></div>;
+ if(!user)return <div className="auth-screen"><form className="auth-card" onSubmit={login}>
+  <div className="brand-mark auth-mark">TT</div><p className="auth-eyebrow">GESTION DES ACHATS</p><h1>Bienvenue</h1><p className="auth-subtitle">Connectez-vous à votre espace TUNISIA TRADE.</p>
+  <label className="auth-field"><span>Adresse email</span><input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="nom@entreprise.com"/></label>
+  <label className="auth-field"><span>Mot de passe</span><input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Votre mot de passe"/></label>
+  {error&&<div className="auth-error" role="alert">{error}</div>}
+  <button className="auth-submit" type="submit" disabled={busy}>{busy?"Connexion…":"Se connecter"}</button>
+  <small className="auth-foot">Accès réservé aux utilisateurs autorisés.</small>
+ </form></div>;
+ return <DashboardApp user={user} onLogout={logout}/>;
+}
+
 createRoot(document.getElementById('root')).render(<App/>);
