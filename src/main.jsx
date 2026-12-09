@@ -50,6 +50,7 @@ async function persistSupplier(s){
 async function ensureProductStored(p){return p.mongoId?p:await persistProduct(p);}
 async function ensureSupplierStored(s){return s.mongoId?s:await persistSupplier(s);}
 const load = (key, fallback) => {try {const v=localStorage.getItem('tt-'+key); return v?JSON.parse(v):fallback;}catch{return fallback;}};
+const mergeRecords=(local,remote,key)=>{const records=new Map(local.map(x=>[key(x),x]));remote.forEach(x=>records.set(key(x),x));return [...records.values()];};
 function DashboardApp({user,onLogout}){
  const [page,setPage]=useState('Tableau de bord'),[mobile,setMobile]=useState(false);
  const [products,setProducts]=useState(()=>load('products',seedProducts));
@@ -80,9 +81,9 @@ function DashboardApp({user,onLogout}){
     if(!localStorage.getItem("tt-local-backup-before-mongodb")){
      localStorage.setItem("tt-local-backup-before-mongodb",JSON.stringify({products:load("products",seedProducts),suppliers:load("suppliers",seedSuppliers),links:load("links",seedLinks),savedAt:new Date().toISOString()}));
     }
-    if(remoteProducts.length)setProducts(remoteProducts.map(productFromApi));
-    if(remoteSuppliers.length)setSuppliers(remoteSuppliers.map(supplierFromApi));
-    if(remoteLinks.length)setLinks(remoteLinks.map(linkFromApi));
+    setProducts(mergeRecords(load("products",seedProducts),remoteProducts.map(productFromApi),x=>x.id));
+    setSuppliers(mergeRecords(load("suppliers",seedSuppliers),remoteSuppliers.map(supplierFromApi),x=>x.id));
+    setLinks(mergeRecords(load("links",seedLinks),remoteLinks.map(linkFromApi),x=>x.supplierId+"::"+x.productId));
    }catch(e){if(active)notify("Connexion aux données impossible : "+e.message);}
   })();
   return ()=>{active=false;};
