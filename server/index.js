@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import mongoose from "mongoose";
 import apiRoutes from "./routes.js";
 import purchaseRoutes from "./purchase-routes.js";
+import salesRoutes from "./sales-routes.js";
 const app=express(), port=Number(process.env.PORT||10000);
 const allowedOrigins=(process.env.CLIENT_ORIGIN||"").split(",").map(v=>v.trim()).filter(Boolean);
 app.disable("x-powered-by"); app.use(helmet());
@@ -17,6 +18,7 @@ app.get("/health",(_q,s)=>s.json({status:"ok",service:"tunisia-trade-api"}));
 app.get("/ready",(_q,s)=>{const ok=mongoose.connection.readyState===1;s.status(ok?200:503).json({status:ok?"ready":"not_ready",database:ok?"connected":"disconnected"});});
 app.use("/api",apiRoutes);
 app.use("/api",purchaseRoutes);
+app.use("/api",salesRoutes);
 app.use((q,s)=>s.status(404).json({error:"Route not found"}));
 app.use((e,q,s,n)=>{if(e?.code===11000)return s.status(409).json({error:"A record with this unique value already exists"});const status=e.status||500;s.status(status).json({error:status>=500?"Internal server error":e.message});});
 async function start(){if(!process.env.MONGODB_URI)throw Error("MONGODB_URI is required");if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw Error("JWT_SECRET must be at least 32 characters");await mongoose.connect(process.env.MONGODB_URI,{serverSelectionTimeoutMS:10000,maxPoolSize:10,minPoolSize:0});app.listen(port,"0.0.0.0",()=>console.log(`TUNISIA TRADE API listening on port ${port}`));}
