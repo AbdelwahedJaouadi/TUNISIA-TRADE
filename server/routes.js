@@ -15,6 +15,99 @@ router.get("/representatives",requireAuth,requireRole("admin"),async(q,s,n)=>{tr
 router.post("/representatives",requireAuth,requireRole("admin"),async(q,s,n)=>{try{const p=z.object({username:z.string().trim().min(3).max(40).regex(/^[a-zA-Z0-9._-]+$/),displayName:z.string().trim().min(2).max(120),password:pass}).safeParse(q.body);if(!p.success)return s.status(400).json({error:"Nom, identifiant (3 caractères minimum) et mot de passe (12 caractères minimum) requis"});const username=p.data.username.toLowerCase();const d=await User.create({username,displayName:p.data.displayName,email:username+"@representative.local",passwordHash:await hashPassword(p.data.password),role:"representative"});await audit(q.user,"create","Representative",d._id,{username,displayName:d.displayName});s.status(201).json({id:d.id,username:d.username,displayName:d.displayName,active:d.active});}catch(e){n(e);}});
 router.patch("/representatives/:id",requireAuth,requireRole("admin"),async(q,s,n)=>{try{const p=z.object({displayName:z.string().trim().min(2).max(120).optional(),active:z.boolean().optional(),password:pass.optional()}).safeParse(q.body);if(!p.success)return s.status(400).json({error:"Données invalides"});const d=await User.findOne({_id:q.params.id,role:"representative"}).select("+passwordHash");if(!d)return s.status(404).json({error:"Representative not found"});if(p.data.displayName)d.displayName=p.data.displayName;if(p.data.active!==undefined)d.active=p.data.active;if(p.data.password)d.passwordHash=await hashPassword(p.data.password);await d.save();await audit(q.user,"update","Representative",d._id,{fields:Object.keys(p.data).filter(k=>k!=="password")});s.json({id:d.id,username:d.username,displayName:d.displayName,active:d.active});}catch(e){n(e);}});
 router.use(requireAuth);
+
+const baseUrlForZaytuna=handle=>"https://www.zaytunamart.ca/products/"+encodeURIComponent(String(handle||""));\nconst normalizeCatalogText=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const imageKey=value=>String(value||"").split("?")[0].replace(/^http:\\/\\//,"https://").replace(/\\/$/,"");
+const inferOrigin=product=>{
+ const text=[product.title,product.body_html,product.vendor,...(product.tags||[])].join(" ").toLowerCase();
+ if(/tunisia|tunisian|tunisie|tunisien/.test(text))return "Tunisie";
+ if(/morocco|moroccan|maroc|marocaine|marocain/.test(text))return "Maroc";
+ if(/algeria|algerian|algerie|algérien|algerienne/.test(text))return "Algérie";
+ return "Autre";
+};
+async function fetchZaytunaProducts(){
+ const base="https://www.zaytunamart.ca";
+ let products=[],feed="";
+ for(const path of ["/collections/all/products.json","/products.json"]){
+  let first;
+  try{
+   const response=await fetch(base+path+"?limit=250&page=1",{headers:{"Accept":"application/json","User-Agent":"TUNISIA-TRADE-catalog-import/1.0"},signal:AbortSignal.timeout(15000)});
+   if(!response.ok)continue;
+   first=await response.json();
+   if(!Array.isArray(first?.products)||!first.products.length)continue;
+   feed=path;
+   products.push(...first.products);
+   break;
+  }catch{}
+ }
+ if(!feed)throw new Error("Le flux public Shopify de Zaytuna Mart est inaccessible ou invalide.");
+ for(let page=2;page<=20;page++){
+  const response=await fetch(base+feed+"?limit=250&page="+page,{headers:{"Accept":"application/json","User-Agent":"TUNISIA-TRADE-catalog-import/1.0"},signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw new Error("Lecture de la page catalogue "+page+" impossible (HTTP "+response.status+").");
+  const data=await response.json();
+  if(!Array.isArray(data?.products))throw new Error("Format invalide à la page "+page+".");
+  if(!data.products.length)break;
+  products.push(...data.products);
+  if(data.products.length<250)break;
+ }
+ const unique=[...new Map(products.map(p=>[String(p.id),p])).values()];
+ if(unique.length<900)throw new Error("Import interrompu par sécurité : "+unique.length+" produits lus, alors que le catalogue public en affiche 994. Aucune donnée n’a été écrite.");
+ return unique;
+}
+
+router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
+ try{
+  const sourceProducts=await fetchZaytunaProducts();
+  const existing=await Product.find({}).select("reference name brand packageContent imageUrl sourceUrl originCountry").lean();
+  const bySource=new Map(),byImage=new Map(),byName=new Map();
+  for(const item of existing){
+   if(item.sourceUrl)bySource.set(item.sourceUrl,item);
+   const ik=imageKey(item.imageUrl);if(ik&&!byImage.has(ik))byImage.set(ik,item);
+   const nk=normalizeCatalogText(item.name);if(nk&&!byName.has(nk))byName.set(nk,[]);
+   if(nk)byName.get(nk).push(item);
+  }
+  const usedExisting=new Set(),ops=[];
+  let variants=0,withoutImage=0,soldOut=0;
+  for(const p of sourceProducts){
+   const vars=Array.isArray(p.variants)&&p.variants.length?p.variants:[{id:p.id,price:"0",available:false,title:"Default Title"}];
+   const productUrl=baseUrlForZaytuna(p.handle);
+   for(const v of vars){
+    variants++;
+    const variantTitle=String(v.title||"").trim();
+    const hasVariant=vars.length>1&&variantTitle&&variantTitle!=="Default Title";
+    const name=hasVariant?String(p.title||"Produit")+" — "+variantTitle:String(p.title||"Produit");
+    const image=imageKey(v.featured_image?.src)||imageKey(p.images?.[0]?.src)||"";
+    if(!image)withoutImage++;
+    const available=Boolean(v.available);if(!available)soldOut++;
+    const price=Number(v.price);
+    const ref="ZM-"+String(p.id)+"-"+String(v.id||p.id);
+    let match=bySource.get(productUrl);
+    if(match&&usedExisting.has(String(match._id)))match=null;
+    if(!match&&image) {const candidate=byImage.get(image);if(candidate&&!usedExisting.has(String(candidate._id)))match=candidate;}
+    if(!match){
+     const candidates=byName.get(normalizeCatalogText(String(p.title||"")) )||[];
+     match=candidates.find(x=>!usedExisting.has(String(x._id))&&(!x.brand||!p.vendor||normalizeCatalogText(x.brand)===normalizeCatalogText(p.vendor)))||null;
+    }
+    const reference=match?.reference||ref;
+    if(match)usedExisting.add(String(match._id));
+    const data={
+     reference,name,barcode:String(v.barcode||"").slice(0,80),category:String(p.product_type||p.tags?.[0]||"Autres").slice(0,100)||"Autres",
+     brand:String(p.vendor||"").slice(0,100),imageUrl:image,unit:"Unité",
+     packageContent:hasVariant?variantTitle:(variantTitle==="Default Title"?"":variantTitle).slice(0,100),
+     salePrice:Number.isFinite(price)&&price>=0?price:0,
+     originCountry:match&&match.originCountry&&match.originCountry!=="Autre"?match.originCountry:inferOrigin(p),
+     availability:available?"Disponible":"Épuisé",sourceUrl:productUrl,priceCheckedAt:new Date(),active:true
+    };
+    ops.push({updateOne:{filter:{reference},update:{$set:data},upsert:true}});
+   }
+  }
+  if(!ops.length)throw new Error("Aucun produit exploitable n’a été trouvé.");
+  const result=await Product.bulkWrite(ops,{ordered:false});
+  const total=await Product.countDocuments({});
+  await audit(q.user,"import","Product", "zaytuna-mart",{sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount});
+  s.json({sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount,totalProducts:total,withoutImage,soldOut,matchedExisting:usedExisting.size});
+ }catch(e){n(e);}
+});
 router.get("/products",async(q,s,n)=>{try{s.json(await Product.find().sort({name:1}).lean());}catch(e){n(e);}});
 router.post("/products",requireRole("admin","buyer"),validate(product),async(q,s,n)=>{try{const d=await Product.create(q.body);await audit(q.user,"create","Product",d._id,{reference:d.reference});s.status(201).json(d);}catch(e){n(e);}});
 router.patch("/products/:id",requireRole("admin","buyer"),validate(product.partial()),async(q,s,n)=>{try{const d=await Product.findByIdAndUpdate(q.params.id,q.body,{new:true,runValidators:true});if(!d)return s.status(404).json({error:"Product not found"});await audit(q.user,"update","Product",d._id,{fields:Object.keys(q.body)});s.json(d);}catch(e){n(e);}});
