@@ -41,7 +41,7 @@ async function fetchZaytunaProducts(){
   }catch{}
  }
  if(!feed)throw new Error("Le flux public Shopify de Zaytuna Mart est inaccessible ou invalide.");
- for(let page=2;page<=20;page++){
+ for(let page=2;page<=30;page++){
   const response=await fetch(base+feed+"?limit=250&page="+page,{headers:{"Accept":"application/json","User-Agent":"TUNISIA-TRADE-catalog-import/1.0"},signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new Error("Lecture de la page catalogue "+page+" impossible (HTTP "+response.status+").");
   const data=await response.json();
