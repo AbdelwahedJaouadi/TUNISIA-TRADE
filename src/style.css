@@ -7,3 +7,5 @@
 .product-pick-image{width:48px;height:48px;flex:0 0 48px;object-fit:contain;border:1px solid #e5eaf0;border-radius:9px;background:#fff;padding:3px;display:block}.product-pick .product-symbol{width:48px;height:48px;flex:0 0 48px}
 /* Product catalog image support */
 .product-thumb{width:54px;height:54px;object-fit:contain;border:1px solid #e5eaf0;border-radius:9px;background:#fff;padding:3px;display:block}.product-image-preview{display:flex;align-items:center;gap:12px;margin:4px 0 14px;padding:10px;border:1px solid #e5eaf0;border-radius:10px;color:#667085;font-size:12px}.product-image-preview img{width:76px;height:76px;object-fit:contain;border-radius:8px;background:#fff}
+
+.product-label .status{margin-top:5px;vertical-align:middle}.product-label{overflow-wrap:anywhere}.product-pick-image{object-fit:contain;background:#fff}.product-image-preview img{max-width:100%;}
