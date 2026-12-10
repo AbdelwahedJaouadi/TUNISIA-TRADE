@@ -19,7 +19,7 @@ router.use(requireAuth);
 const baseUrlForZaytuna=handle=>"https://www.zaytunamart.ca/products/"+encodeURIComponent(String(handle||""));\nconst normalizeCatalogText=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const imageKey=value=>String(value||"").split("?")[0].replace(/^http:\\/\\//,"https://").replace(/\\/$/,"");
 const inferOrigin=product=>{
- const text=[product.title,product.body_html,product.vendor,...(product.tags||[])].join(" ").toLowerCase();
+ const text=normalizeCatalogText([product.title,product.body_html,product.vendor,...(product.tags||[])].join(" "));
  if(/tunisia|tunisian|tunisie|tunisien/.test(text))return "Tunisie";
  if(/morocco|moroccan|maroc|marocaine|marocain/.test(text))return "Maroc";
  if(/algeria|algerian|algerie|algérien|algerienne/.test(text))return "Algérie";
@@ -76,7 +76,8 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
     const variantTitle=String(v.title||"").trim();
     const hasVariant=vars.length>1&&variantTitle&&variantTitle!=="Default Title";
     const name=hasVariant?String(p.title||"Produit")+" — "+variantTitle:String(p.title||"Produit");
-    const image=imageKey(v.featured_image?.src)||imageKey(p.images?.[0]?.src)||"";
+    const imageSource=String(v.featured_image?.src||p.images?.[0]?.src||"").replace(/^http:\/\//,"https://");
+    const image=imageKey(imageSource);
     if(!image)withoutImage++;
     const available=Boolean(v.available);if(!available)soldOut++;
     const price=Number(v.price);
@@ -92,7 +93,7 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
     if(match)usedExisting.add(String(match._id));
     const data={
      reference,name,barcode:String(v.barcode||"").slice(0,80),category:String(p.product_type||p.tags?.[0]||"Autres").slice(0,100)||"Autres",
-     brand:String(p.vendor||"").slice(0,100),imageUrl:image,unit:"Unité",
+     brand:String(p.vendor||"").slice(0,100),imageUrl:imageSource,unit:"Unité",
      packageContent:hasVariant?variantTitle:(variantTitle==="Default Title"?"":variantTitle).slice(0,100),
      salePrice:Number.isFinite(price)&&price>=0?price:0,
      originCountry:match&&match.originCountry&&match.originCountry!=="Autre"?match.originCountry:inferOrigin(p),
