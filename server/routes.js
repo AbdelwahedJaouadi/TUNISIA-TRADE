@@ -61,8 +61,9 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
  try{
   const sourceProducts=await fetchZaytunaProducts();
   const existing=await Product.find({}).select("reference name brand packageContent imageUrl sourceUrl originCountry").lean();
-  const bySource=new Map(),byImage=new Map(),byName=new Map();
+  const byReference=new Map(),bySource=new Map(),byImage=new Map(),byName=new Map();
   for(const item of existing){
+   if(item.reference)byReference.set(item.reference,item);
    if(item.sourceUrl)bySource.set(item.sourceUrl,item);
    const ik=imageKey(item.imageUrl);if(ik&&!byImage.has(ik))byImage.set(ik,item);
    const nk=normalizeCatalogText(item.name);if(nk&&!byName.has(nk))byName.set(nk,[]);
@@ -84,7 +85,8 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
     const available=Boolean(v.available);if(!available)soldOut++;
     const price=Number(v.price);
     const ref="ZM-"+String(p.id)+"-"+String(v.id||p.id);
-    let match=bySource.get(productUrl);
+    let match=byReference.get(ref);
+    if(!match)match=bySource.get(productUrl);
     if(match&&usedExisting.has(String(match._id)))match=null;
     if(!match&&image) {const candidate=byImage.get(image);if(candidate&&!usedExisting.has(String(candidate._id)))match=candidate;}
     if(!match){
@@ -98,7 +100,7 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
      brand:String(p.vendor||"").slice(0,100),imageUrl:imageSource,unit:"Unité",
      packageContent:hasVariant?variantTitle:(variantTitle==="Default Title"?"":variantTitle).slice(0,100),
      salePrice:Number.isFinite(price)&&price>=0?price:0,
-     originCountry:match&&match.originCountry&&match.originCountry!=="Autre"?match.originCountry:inferOrigin(p),
+     originCountry:p._origin|| (match&&match.originCountry&&match.originCountry!=="Autre"?match.originCountry:inferOrigin(p)),
      availability:available?"Disponible":"Épuisé",sourceUrl:productUrl,priceCheckedAt:new Date(),active:true
     };
     ops.push({updateOne:{filter:{reference},update:{$set:data},upsert:true}});
