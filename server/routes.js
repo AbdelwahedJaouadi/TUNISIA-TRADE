@@ -26,34 +26,35 @@ const inferOrigin=product=>{
  if(/algeria|algerian|algerie|algerien|algerienne/.test(text))return "Algérie";
  return "Autre";
 };
+const FOOD_EXCLUDE=/\b(perfume|parfum|eau de parfum|air freshener|soap|savon|shampoo|conditioner|cosmetic|make.?up|lip.?tint|face mask|skin care|beauty|cream.*face|detergent|dishwasher|cleaner|cleaning|fabric softener|clothing|apparel|jersey|t.?shirt|hat\b|cap\b|flag\b|scarf|bag\b|handbag|wallet|kitchen|cookware|utensil|plate\b|bowl\b|glass set|mug\b|incense|bakhoor|religious|prayer|craft|artisanat|decor|decoration|home accessory|tanjia of|clay tanjia|ceramic|pottery)\b/i;
 async function fetchZaytunaProducts(){
  const base="https://www.zaytunamart.ca";
- let products=[],feed="";
- for(const path of ["/collections/all/products.json","/products.json"]){
-  let first;
-  try{
-   const response=await fetch(base+path+"?limit=250&page=1",{headers:{"Accept":"application/json","User-Agent":"TUNISIA-TRADE-catalog-import/1.0"},signal:AbortSignal.timeout(15000)});
-   if(!response.ok)continue;
-   first=await response.json();
-   if(!Array.isArray(first?.products)||!first.products.length)continue;
-   feed=path;
-   products.push(...first.products);
-   break;
-  }catch{}
+ const collections=[{handle:"tunisian-products",origin:"Tunisie"},{handle:"moroccan-products",origin:"Maroc"},{handle:"algerian-products",origin:"Algérie"}];
+ const all=[];
+ for(const collection of collections){
+  let count=0;
+  for(let page=1;page<=12;page++){
+   const url=base+"/collections/"+collection.handle+"/products.json?limit=250&page="+page;
+   const response=await fetch(url,{headers:{"Accept":"application/json","User-Agent":"Mozilla/5.0 TUNISIA-TRADE catalog sync"},signal:AbortSignal.timeout(20000)});
+   if(!response.ok)throw new Error("Zaytuna "+collection.handle+" page "+page+" returned HTTP "+response.status);
+   const data=await response.json();
+   if(!Array.isArray(data?.products))throw new Error("Invalid Shopify JSON for "+collection.handle+" page "+page);
+   if(!data.products.length)break;
+   for(const product of data.products)all.push({...product,_origin:collection.origin});
+   count+=data.products.length;
+   if(data.products.length<250)break;
+   if(page===12)throw new Error("Pagination safety limit reached for "+collection.handle);
+  }
+  if(!count)throw new Error("No products returned for "+collection.handle);
  }
- if(!feed)throw new Error("Le flux public Shopify de Zaytuna Mart est inaccessible ou invalide.");
- for(let page=2;page<=30;page++){
-  const response=await fetch(base+feed+"?limit=250&page="+page,{headers:{"Accept":"application/json","User-Agent":"TUNISIA-TRADE-catalog-import/1.0"},signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw new Error("Lecture de la page catalogue "+page+" impossible (HTTP "+response.status+").");
-  const data=await response.json();
-  if(!Array.isArray(data?.products))throw new Error("Format invalide à la page "+page+".");
-  if(!data.products.length)break;
-  products.push(...data.products);
-  if(data.products.length<250)break;
- }
- const unique=[...new Map(products.map(p=>[String(p.id),p])).values()];
- if(unique.length<900)throw new Error("Import interrompu par sécurité : "+unique.length+" produits lus, alors que le catalogue public en affiche 994. Aucune donnée n’a été écrite.");
- return unique;
+ const unique=[...new Map(all.map(p=>[String(p.id),p])).values()];
+ if(unique.length<600)throw new Error("Safety stop: only "+unique.length+" source products read from the three origin collections; expected at least 600. Nothing was written.");
+ const food=unique.filter(p=>{
+  const descriptor=[p.title,p.product_type,p.vendor,...(p.tags||[])].join(" ");
+  return !FOOD_EXCLUDE.test(descriptor);
+ });
+ if(food.length<250)throw new Error("Safety stop: only "+food.length+" food candidates found after filtering. Nothing was written.");
+ return food;
 }
 
 router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
@@ -106,8 +107,9 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
   if(!ops.length)throw new Error("Aucun produit exploitable n’a été trouvé.");
   const result=await Product.bulkWrite(ops,{ordered:false});
   const total=await Product.countDocuments({});
-  await audit(q.user,"import","Product", "zaytuna-mart",{sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount});
-  s.json({sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount,totalProducts:total,withoutImage,soldOut,matchedExisting:usedExisting.size});
+  let auditWarning="";
+  try{await audit(q.user,"import","Product","zaytuna-mart",{sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount});}catch(auditError){auditWarning="Import saved but audit entry failed: "+auditError.message;console.error("Zaytuna import audit failed:",auditError);}
+  s.json({sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount,totalProducts:total,withoutImage,soldOut,matchedExisting:usedExisting.size,auditWarning});
  }catch(e){n(e);}
 });
 router.get("/products",async(q,s,n)=>{try{s.json(await Product.find().sort({name:1}).lean());}catch(e){n(e);}});
