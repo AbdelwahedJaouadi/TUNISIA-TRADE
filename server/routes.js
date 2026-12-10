@@ -110,7 +110,7 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
   let auditWarning="";
   try{await audit(q.user,"import","Product","zaytuna-mart",{sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount});}catch(auditError){auditWarning="Import saved but audit entry failed: "+auditError.message;console.error("Zaytuna import audit failed:",auditError);}
   s.json({sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount,totalProducts:total,withoutImage,soldOut,matchedExisting:usedExisting.size,auditWarning});
- }catch(e){n(e);}
+ }catch(e){console.error("Zaytuna catalog import failed:",e);n(e);}
 });
 router.get("/products",async(q,s,n)=>{try{s.json(await Product.find().sort({name:1}).lean());}catch(e){n(e);}});
 router.post("/products",requireRole("admin","buyer"),validate(product),async(q,s,n)=>{try{const d=await Product.create(q.body);await audit(q.user,"create","Product",d._id,{reference:d.reference});s.status(201).json(d);}catch(e){n(e);}});
