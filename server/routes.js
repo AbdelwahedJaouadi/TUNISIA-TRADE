@@ -16,13 +16,14 @@ router.post("/representatives",requireAuth,requireRole("admin"),async(q,s,n)=>{t
 router.patch("/representatives/:id",requireAuth,requireRole("admin"),async(q,s,n)=>{try{const p=z.object({displayName:z.string().trim().min(2).max(120).optional(),active:z.boolean().optional(),password:pass.optional()}).safeParse(q.body);if(!p.success)return s.status(400).json({error:"Données invalides"});const d=await User.findOne({_id:q.params.id,role:"representative"}).select("+passwordHash");if(!d)return s.status(404).json({error:"Representative not found"});if(p.data.displayName)d.displayName=p.data.displayName;if(p.data.active!==undefined)d.active=p.data.active;if(p.data.password)d.passwordHash=await hashPassword(p.data.password);await d.save();await audit(q.user,"update","Representative",d._id,{fields:Object.keys(p.data).filter(k=>k!=="password")});s.json({id:d.id,username:d.username,displayName:d.displayName,active:d.active});}catch(e){n(e);}});
 router.use(requireAuth);
 
-const baseUrlForZaytuna=handle=>"https://www.zaytunamart.ca/products/"+encodeURIComponent(String(handle||""));\nconst normalizeCatalogText=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-const imageKey=value=>String(value||"").split("?")[0].replace(/^http:\\/\\//,"https://").replace(/\\/$/,"");
+const baseUrlForZaytuna=handle=>"https://www.zaytunamart.ca/products/"+encodeURIComponent(String(handle||""));
+const normalizeCatalogText=value=>String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const imageKey=value=>String(value||"").split("?")[0].replace("http:","https:");
 const inferOrigin=product=>{
  const text=normalizeCatalogText([product.title,product.body_html,product.vendor,...(product.tags||[])].join(" "));
  if(/tunisia|tunisian|tunisie|tunisien/.test(text))return "Tunisie";
  if(/morocco|moroccan|maroc|marocaine|marocain/.test(text))return "Maroc";
- if(/algeria|algerian|algerie|algérien|algerienne/.test(text))return "Algérie";
+ if(/algeria|algerian|algerie|algerien|algerienne/.test(text))return "Algérie";
  return "Autre";
 };
 async function fetchZaytunaProducts(){
@@ -76,7 +77,7 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
     const variantTitle=String(v.title||"").trim();
     const hasVariant=vars.length>1&&variantTitle&&variantTitle!=="Default Title";
     const name=hasVariant?String(p.title||"Produit")+" — "+variantTitle:String(p.title||"Produit");
-    const imageSource=String(v.featured_image?.src||p.images?.[0]?.src||"").replace(/^http:\/\//,"https://");
+    const imageSource=String(v.featured_image?.src||p.images?.[0]?.src||"").replace("http:","https:");
     const image=imageKey(imageSource);
     if(!image)withoutImage++;
     const available=Boolean(v.available);if(!available)soldOut++;
