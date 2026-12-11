@@ -52,14 +52,18 @@ router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
    if(!company||!(company.companyName||company.name||company.legalName)||!company.address||!company.city||!company.province||!company.postalCode||(!company.gstNumber&&!company.tpsNumber)||(!company.qstNumber&&!company.tvqNumber))
     return s.status(409).json({error:"Complétez les coordonnées légales et les numéros TPS/TVQ dans Paramètres > Entreprise et fiscalité avant d’émettre une facture."});
    const products=await Product.find({_id:{$in:prepared.map(l=>l.product)}}).select("_id taxCategory gstCategory qstCategory").lean();
-   const taxMap=new Map(products.map(p=>[String(p._id),p.taxCategory]));
-   const unclassified=prepared.filter(l=>!["Taxable","Détaxé (0%)","Exonéré"].includes(taxMap.get(String(l.product))));
-   if(unclassified.length)return s.status(409).json({error:"Classification fiscale manquante pour : "+unclassified.map(l=>l.nameSnapshot).join(", ")+". Configurez chaque produit dans Catalogue produits."});
+   const taxMap=new Map(products.map(p=>[String(p._id),{gst:p.gstCategory||p.taxCategory,qst:p.qstCategory||p.taxCategory}]));
+   const validGst=["Taxable","Détaxé (0%)","Exonéré"],validQst=[...validGst,"Détaxé temporaire (jusqu’au 14-02-2027)"];
+   const unclassified=prepared.filter(l=>!validGst.includes(taxMap.get(String(l.product))?.gst)||!validQst.includes(taxMap.get(String(l.product))?.qst));
+   if(unclassified.length)return s.status(409).json({error:"Classification TPS ou TVQ manquante pour : "+unclassified.map(l=>l.nameSnapshot).join(", ")+". Ouvrez Classification fiscale et vérifiez les deux taxes."});
    const lines=prepared.map(l=>({product:l.product,referenceSnapshot:l.referenceSnapshot,nameSnapshot:l.nameSnapshot,unitSnapshot:l.unitSnapshot,quantityOrdered:l.quantity,quantityPrepared:l.quantityPrepared,unitPriceSnapshot:l.unitPriceSnapshot,taxCategory:taxMap.get(String(l.product)).gst,gstCategory:taxMap.get(String(l.product)).gst,qstCategory:taxMap.get(String(l.product)).qst,lineSubtotal:Math.round(Number(l.quantityPrepared)*Number(l.unitPriceSnapshot)*100)/100}));
    const subtotal=Math.round(lines.reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
-   const taxableBase=Math.round(lines.filter(l=>l.taxCategory==="Taxable").reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
+   const issueDate=new Date();
+   const temporaryQstExpired=issueDate>=new Date("2027-02-15T00:00:00-05:00");
+   const gstBase=Math.round(lines.filter(l=>l.gstCategory==="Taxable").reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
+   const qstBase=Math.round(lines.filter(l=>l.qstCategory==="Taxable"||(l.qstCategory==="Détaxé temporaire (jusqu’au 14-02-2027)"&&temporaryQstExpired)).reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
    const gstRate=Number(company.gstRate??5),qstRate=Number(company.qstRate??9.975);
-   const gstTotal=Math.round(taxableBase*gstRate)/100,qstTotal=Math.round(taxableBase*qstRate)/100;
+   const gstTotal=Math.round(gstBase*gstRate)/100,qstTotal=Math.round(qstBase*qstRate)/100;
    const year=new Date().getFullYear(),seq=await InvoiceSequence.findOneAndUpdate({year},{$inc:{value:1}},{new:true,upsert:true,setDefaultsOnInsert:true});
    const invoiceNumber="FAC-"+year+"-"+String(seq.value).padStart(6,"0");
    const store=await Store.findById(doc.store).lean();
