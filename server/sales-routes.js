@@ -1,6 +1,7 @@
 import {Router} from "express";
 import {z} from "zod";
 import {Store,Product,SalesOrder,AuditLog} from "./models.js";
+import {CompanySettings,Invoice,InvoiceSequence} from "./commercial-models.js";
 import {requireAuth,requireRole} from "./security.js";
 const router=Router();
 const id=z.string().regex(/^[a-f\d]{24}$/i);
@@ -17,6 +18,40 @@ router.get("/sales-orders/:id",async(q,s,n)=>{try{const filter={_id:q.params.id,
 router.post("/sales-orders",requireRole("admin","representative"),async(q,s,n)=>{try{const p=orderInput.safeParse(q.body);if(!p.success)return s.status(400).json({error:"Commande invalide",details:p.error.flatten()});const store=await Store.findOne({_id:p.data.store,active:true});if(!store)return s.status(400).json({error:"Magasin introuvable ou inactif"});const lines=await buildLines(p.data.lines);const subtotal=Math.round(lines.reduce((sum,x)=>sum+x.lineTotal,0)*100)/100;const stamp=new Date().toISOString().replace(/[-:.TZ]/g,"").slice(0,14);const number="CMD-"+stamp+"-"+Math.random().toString(36).slice(2,5).toUpperCase();const doc=await SalesOrder.create({number,store:store._id,status:"Envoyée",currency:"CAD",lines,subtotal,notes:p.data.notes||"",createdBy:q.user._id});await audit(q.user,"create","SalesOrder",doc._id,{number,store:store.name,subtotal});s.status(201).json(doc);}catch(e){n(e);}});
 router.patch("/sales-orders/:id",requireRole("admin","representative"),async(q,s,n)=>{try{const p=orderInput.safeParse(q.body);if(!p.success)return s.status(400).json({error:"Commande invalide"});const filter={_id:q.params.id,deletedAt:null,status:"Envoyée"};if(q.user.role==="representative")filter.createdBy=q.user._id;const doc=await SalesOrder.findOne(filter);if(!doc)return s.status(409).json({error:"Modification impossible : commande non autorisée ou préparation déjà commencée"});const store=await Store.findOne({_id:p.data.store,active:true});if(!store)return s.status(400).json({error:"Magasin introuvable ou inactif"});const before={store:doc.store,lines:doc.lines,notes:doc.notes,subtotal:doc.subtotal};const lines=await buildLines(p.data.lines);doc.store=store._id;doc.lines=lines;doc.notes=p.data.notes||"";doc.subtotal=Math.round(lines.reduce((sum,x)=>sum+x.lineTotal,0)*100)/100;await doc.save();await audit(q.user,"update","SalesOrder",doc._id,{before,after:{store:doc.store,lines:doc.lines,notes:doc.notes,subtotal:doc.subtotal}});s.json(doc);}catch(e){n(e);}});
 router.delete("/sales-orders/:id",requireRole("admin","representative"),async(q,s,n)=>{try{const filter={_id:q.params.id,deletedAt:null,status:"Envoyée"};if(q.user.role==="representative")filter.createdBy=q.user._id;const doc=await SalesOrder.findOneAndUpdate(filter,{$set:{deletedAt:new Date(),deletedBy:q.user._id,status:"Annulée"}},{new:true});if(!doc)return s.status(409).json({error:"Suppression impossible : commande non autorisée ou préparation déjà commencée"});await audit(q.user,"soft_delete","SalesOrder",doc._id,{number:doc.number,store:doc.store});s.json({success:true,id:doc.id});}catch(e){n(e);}});
-router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{const next=q.body?.status,allowed={Envoyée:["En préparation","Annulée"],"En préparation":["Prête"],"Prête":["Livrée"]};const doc=await SalesOrder.findOne({_id:q.params.id,deletedAt:null});if(!doc)return s.status(404).json({error:"Commande introuvable"});if(!(allowed[doc.status]||[]).includes(next))return s.status(409).json({error:"Transition de statut non autorisée",current:doc.status,requested:next});const before=doc.status;doc.status=next;await doc.save();await audit(q.user,"status_change","SalesOrder",doc._id,{before,after:next});s.json(doc);}catch(e){n(e);}});
+router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
+ const next=q.body?.status,allowed={Envoyée:["En préparation","Annulée"],"En préparation":["Prête"],"Prête":["Livrée"]};
+ const doc=await SalesOrder.findOne({_id:q.params.id,deletedAt:null});
+ if(!doc)return s.status(404).json({error:"Commande introuvable"});
+ if(!(allowed[doc.status]||[]).includes(next))return s.status(409).json({error:"Transition de statut non autorisée",current:doc.status,requested:next});
+ let invoice=null;
+ if(next==="Prête"){
+  if(!doc.lines.length||doc.lines.some(l=>l.quantityPrepared===null||l.quantityPrepared===undefined))return s.status(409).json({error:"Saisissez et enregistrez les quantités réellement préparées avant d’émettre la facture."});
+  if(doc.lines.some(l=>Number(l.quantityPrepared)<0||Number(l.quantityPrepared)>Number(l.quantity)))return s.status(409).json({error:"Une quantité préparée ne peut pas être négative ni dépasser la quantité commandée."});
+  const prepared=doc.lines.filter(l=>Number(l.quantityPrepared)>0);
+  if(!prepared.length)return s.status(409).json({error:"Impossible d’émettre une facture sans quantité préparée."});
+  invoice=await Invoice.findOne({salesOrder:doc._id});
+  if(!invoice){
+   const company=await CompanySettings.findOne({key:"main"}).lean();
+   if(!company||!(company.companyName||company.name||company.legalName)||!company.address||!company.city||!company.province||!company.postalCode||(!company.gstNumber&&!company.tpsNumber)||(!company.qstNumber&&!company.tvqNumber))
+    return s.status(409).json({error:"Complétez les coordonnées légales et les numéros TPS/TVQ dans Paramètres > Entreprise et fiscalité avant d’émettre une facture."});
+   const products=await Product.find({_id:{$in:prepared.map(l=>l.product)}}).select("_id taxCategory").lean();
+   const taxMap=new Map(products.map(p=>[String(p._id),p.taxCategory]));
+   const unclassified=prepared.filter(l=>!["Taxable","Zéro coté","Exempt"].includes(taxMap.get(String(l.product))));
+   if(unclassified.length)return s.status(409).json({error:"Classification fiscale manquante pour : "+unclassified.map(l=>l.nameSnapshot).join(", ")+". Configurez chaque produit dans Catalogue produits."});
+   const lines=prepared.map(l=>({product:l.product,referenceSnapshot:l.referenceSnapshot,nameSnapshot:l.nameSnapshot,unitSnapshot:l.unitSnapshot,quantityOrdered:l.quantity,quantityPrepared:l.quantityPrepared,unitPriceSnapshot:l.unitPriceSnapshot,taxCategory:taxMap.get(String(l.product)),lineSubtotal:Math.round(Number(l.quantityPrepared)*Number(l.unitPriceSnapshot)*100)/100}));
+   const subtotal=Math.round(lines.reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
+   const taxableBase=Math.round(lines.filter(l=>l.taxCategory==="Taxable").reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
+   const gstRate=Number(company.gstRate??5),qstRate=Number(company.qstRate??9.975);
+   const gstTotal=Math.round(taxableBase*gstRate)/100,qstTotal=Math.round(taxableBase*qstRate)/100;
+   const year=new Date().getFullYear(),seq=await InvoiceSequence.findOneAndUpdate({year},{$inc:{value:1}},{new:true,upsert:true,setDefaultsOnInsert:true});
+   const invoiceNumber="FAC-"+year+"-"+String(seq.value).padStart(6,"0");
+   const store=await Store.findById(doc.store).lean();
+   try{invoice=await Invoice.create({invoiceNumber,salesOrder:doc._id,issueDate:new Date(),status:"Émise",currency:"CAD",storeSnapshot:{code:store?.code||"",name:store?.name||"",address:store?.address||"",city:store?.city||"",phone:store?.phone||""},companySnapshot:{companyName:company.companyName||company.name||"",legalName:company.legalName||"",address:company.address,city:company.city,province:company.province,postalCode:company.postalCode,phone:company.phone||"",email:company.email||"",website:company.website||"",gstNumber:company.gstNumber||company.tpsNumber||"",qstNumber:company.qstNumber||company.tvqNumber||""},lines,subtotal,gstRate,qstRate,gstTotal,qstTotal,taxTotal:Math.round((gstTotal+qstTotal)*100)/100,total:Math.round((subtotal+gstTotal+qstTotal)*100)/100,createdBy:q.user._id});}
+   catch(err){if(err?.code!==11000)throw err;invoice=await Invoice.findOne({salesOrder:doc._id});if(!invoice)throw err;}
+  }
+ }
+ const before=doc.status;doc.status=next;await doc.save();await audit(q.user,"status_change","SalesOrder",doc._id,{before,after:next,invoiceNumber:invoice?.invoiceNumber||null});
+ s.json({order:doc,invoice});
+}catch(e){n(e);}});
 router.get("/stores/:id/sales-orders",async(q,s,n)=>{try{const filter={store:q.params.id,deletedAt:null};if(q.user.role==="representative")filter.createdBy=q.user._id;const docs=await SalesOrder.find(filter).sort({createdAt:-1}).populate("createdBy","displayName username").lean();s.json(docs);}catch(e){n(e);}});
 export default router;
