@@ -40,9 +40,11 @@ router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
  const doc=await SalesOrder.findOne({_id:q.params.id,deletedAt:null});
  if(!doc)return s.status(404).json({error:"Commande introuvable"});
  if(!(allowed[doc.status]||[]).includes(next))return s.status(409).json({error:"Transition de statut non autorisée",current:doc.status,requested:next});
+ if(next==="En préparation"){for(const line of doc.lines){if(line.quantityPrepared===null||line.quantityPrepared===undefined)line.quantityPrepared=line.quantity;}await doc.save();}
  let invoice=null;
  if(next==="Prête"){
-  if(!doc.lines.length||doc.lines.some(l=>l.quantityPrepared===null||l.quantityPrepared===undefined))return s.status(409).json({error:"Saisissez et enregistrez les quantités réellement préparées avant d’émettre la facture."});
+  if(!doc.lines.length)return s.status(409).json({error:"La commande ne contient aucune ligne."});
+  for(const line of doc.lines){if(line.quantityPrepared===null||line.quantityPrepared===undefined)line.quantityPrepared=line.quantity;}
   if(doc.lines.some(l=>Number(l.quantityPrepared)<0||Number(l.quantityPrepared)>Number(l.quantity)))return s.status(409).json({error:"Une quantité préparée ne peut pas être négative ni dépasser la quantité commandée."});
   const prepared=doc.lines.filter(l=>Number(l.quantityPrepared)>0);
   if(!prepared.length)return s.status(409).json({error:"Impossible d’émettre une facture sans quantité préparée."});
