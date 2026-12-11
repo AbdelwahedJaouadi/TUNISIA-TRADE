@@ -1,6 +1,7 @@
 import {Router} from "express";
 import {z} from "zod";
-import {User,Product,Supplier,SupplierProduct,CompanySettings,AuditLog} from "./models.js";
+import {User,Product,Supplier,SupplierProduct,AuditLog} from "./models.js";
+import {CompanySettings} from "./commercial-models.js";
 import {createToken,hashPassword,verifyPassword,requireAuth,requireRole} from "./security.js";
 const router=Router(),email=z.string().email().max(254),pass=z.string().min(12).max(128);
 const product=z.object({salePrice:z.number().finite().min(0).optional(),reference:z.string().trim().min(1).max(60),name:z.string().trim().min(1).max(180),barcode:z.string().max(80).optional(),category:z.string().trim().min(1).max(100),brand:z.string().max(100).optional(),imageUrl:z.string().url().max(1000).or(z.literal("")).optional(),unit:z.string().trim().min(1).max(40),packageContent:z.string().max(100).optional(),originCountry:z.enum(["Tunisie","Maroc","Algérie","Autre"]).optional(),availability:z.enum(["Disponible","Épuisé","À vérifier"]).optional(),sourceUrl:z.string().url().max(1000).or(z.literal("")).optional(),priceCheckedAt:z.string().datetime().optional(),active:z.boolean().optional()});
