@@ -4,7 +4,8 @@ import {LayoutDashboard,Store as StoreIcon,Package,ShoppingCart,ClipboardList,Bo
 import "./style.css";
 const API=import.meta.env.VITE_API_URL||"https://tunisia-trade-api.onrender.com";
 const money=n=>new Intl.NumberFormat("fr-CA",{style:"currency",currency:"CAD"}).format(Number(n||0));
-const taxOptions=["À configurer","Taxable","Détaxé (0%)","Exonéré"];\nconst qstOptions=[...taxOptions,"Détaxé temporaire (jusqu’au 14-02-2027)"];
+const taxOptions=["À configurer","Taxable","Détaxé (0%)","Exonéré"];
+const qstOptions=[...taxOptions,"Détaxé temporaire (jusqu’au 14-02-2027)"];
 const taxHint=p=>{const t=(p.name+" "+p.category+" "+p.brand+" "+p.packageContent).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();
 if(/chips|croustilles|pretzel|popcorn|cheese stick|bonbon|candy|confiserie|chewing gum|gomme a macher|chocolat.*(bar|tablette)|tablette.*chocolat|soda|soft drink|boisson gazeuse|eau gazeuse|carbonated/.test(t))return "À vérifier : catégorie souvent taxable (confiserie, grignotine ou boisson gazeuse).";
 if(/riz|rice|farine|flour|pates|pasta|couscous|lentille|lentil|pois chiche|chickpea|haricot|bean|huile d olive|olive oil|huile vegetale|vegetable oil|epice|spice|assaisonnement|seasoning|cereale|cereal|fruit|legume|vegetable|poisson|fish|viande|meat|oeuf|egg|lait|milk|fromage|cheese|pain|bread|tomate|tomato|conserve/.test(t))return "À vérifier : ressemble à un produit alimentaire de base généralement détaxé.";
