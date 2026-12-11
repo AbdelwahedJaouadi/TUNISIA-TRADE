@@ -98,3 +98,20 @@
  .invoice-company,.invoice-number-block{break-inside:avoid!important}
  .invoice-paper,.invoice-paper *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Store returns in representative order entry */
+.add-return{border:1px solid #f0c8a4;background:#fff7ed;color:#b45309;border-radius:7px;padding:7px 9px;font-size:10px;font-weight:800;white-space:nowrap;cursor:pointer}
+.add-return:disabled{opacity:.4;cursor:not-allowed}
+.return-hint{margin-top:12px;padding:10px 12px;border:1px solid #f3d5b5;border-radius:8px;background:#fffaf4;color:#8a541e;font-size:10px;line-height:1.6}
+.return-cart{margin:15px 0;padding:12px;border:1px solid #f1d4bb;border-radius:10px;background:#fffaf5}
+.return-cart-title{font-size:12px;font-weight:900;color:#a45a1b;margin-bottom:10px}
+.return-line{display:grid;grid-template-columns:minmax(110px,1fr) 70px 95px minmax(100px,1fr) minmax(100px,1fr) auto auto;align-items:end;gap:8px;padding:10px 0;border-bottom:1px solid #f3e2d3}
+.return-line:last-child{border-bottom:0}
+.return-line label{display:block;font-size:9px;color:#8b5b36;font-weight:800}
+.return-line input{display:block;width:100%;min-width:0;margin-top:4px;border:1px solid #ead4c2;border-radius:6px;padding:7px;font-size:10px;background:#fff}
+.return-amount{color:#c2410c;font-size:11px;white-space:nowrap}
+.totals .return-amount{color:#c2410c}
+.return-detail-section{margin-top:16px;padding:14px;border:1px solid #f1d4bb;border-radius:10px;background:#fffaf5}
+.return-detail-section h3{font-size:13px;color:#a45a1b;margin:0 0 10px}
+.return-detail-section .prep-actions{background:transparent;padding:8px 0;margin:8px 0 0}
+@media(max-width:760px){.return-line{grid-template-columns:1fr 1fr;align-items:start}.return-line .cart-label{grid-column:1/-1}.return-line .return-amount{align-self:center}}
