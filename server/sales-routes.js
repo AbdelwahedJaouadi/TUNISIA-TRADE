@@ -18,6 +18,23 @@ router.get("/sales-orders/:id",async(q,s,n)=>{try{const filter={_id:q.params.id,
 router.post("/sales-orders",requireRole("admin","representative"),async(q,s,n)=>{try{const p=orderInput.safeParse(q.body);if(!p.success)return s.status(400).json({error:"Commande invalide",details:p.error.flatten()});const store=await Store.findOne({_id:p.data.store,active:true});if(!store)return s.status(400).json({error:"Magasin introuvable ou inactif"});const lines=await buildLines(p.data.lines);const subtotal=Math.round(lines.reduce((sum,x)=>sum+x.lineTotal,0)*100)/100;const stamp=new Date().toISOString().replace(/[-:.TZ]/g,"").slice(0,14);const number="CMD-"+stamp+"-"+Math.random().toString(36).slice(2,5).toUpperCase();const doc=await SalesOrder.create({number,store:store._id,status:"Envoyée",currency:"CAD",lines,subtotal,notes:p.data.notes||"",createdBy:q.user._id});await audit(q.user,"create","SalesOrder",doc._id,{number,store:store.name,subtotal});s.status(201).json(doc);}catch(e){n(e);}});
 router.patch("/sales-orders/:id",requireRole("admin","representative"),async(q,s,n)=>{try{const p=orderInput.safeParse(q.body);if(!p.success)return s.status(400).json({error:"Commande invalide"});const filter={_id:q.params.id,deletedAt:null,status:"Envoyée"};if(q.user.role==="representative")filter.createdBy=q.user._id;const doc=await SalesOrder.findOne(filter);if(!doc)return s.status(409).json({error:"Modification impossible : commande non autorisée ou préparation déjà commencée"});const store=await Store.findOne({_id:p.data.store,active:true});if(!store)return s.status(400).json({error:"Magasin introuvable ou inactif"});const before={store:doc.store,lines:doc.lines,notes:doc.notes,subtotal:doc.subtotal};const lines=await buildLines(p.data.lines);doc.store=store._id;doc.lines=lines;doc.notes=p.data.notes||"";doc.subtotal=Math.round(lines.reduce((sum,x)=>sum+x.lineTotal,0)*100)/100;await doc.save();await audit(q.user,"update","SalesOrder",doc._id,{before,after:{store:doc.store,lines:doc.lines,notes:doc.notes,subtotal:doc.subtotal}});s.json(doc);}catch(e){n(e);}});
 router.delete("/sales-orders/:id",requireRole("admin","representative"),async(q,s,n)=>{try{const filter={_id:q.params.id,deletedAt:null,status:"Envoyée"};if(q.user.role==="representative")filter.createdBy=q.user._id;const doc=await SalesOrder.findOneAndUpdate(filter,{$set:{deletedAt:new Date(),deletedBy:q.user._id,status:"Annulée"}},{new:true});if(!doc)return s.status(409).json({error:"Suppression impossible : commande non autorisée ou préparation déjà commencée"});await audit(q.user,"soft_delete","SalesOrder",doc._id,{number:doc.number,store:doc.store});s.json({success:true,id:doc.id});}catch(e){n(e);}});
+router.patch("/sales-orders/:id/preparation",requireRole("admin"),async(q,s,n)=>{try{
+ const p=z.object({lines:z.array(z.object({product:id,quantityPrepared:z.number().finite().min(0)})).min(1).max(100)}).safeParse(q.body);
+ if(!p.success)return s.status(400).json({error:"Quantités préparées invalides"});
+ const doc=await SalesOrder.findOne({_id:q.params.id,deletedAt:null,status:"En préparation"});
+ if(!doc)return s.status(409).json({error:"La commande doit être en préparation pour enregistrer les quantités."});
+ if(p.data.lines.length!==doc.lines.length)return s.status(400).json({error:"Toutes les lignes de la commande doivent être renseignées."});
+ const submitted=new Map(p.data.lines.map(x=>[x.product,x.quantityPrepared]));
+ for(const line of doc.lines){
+  const key=String(line.product);
+  if(!submitted.has(key))return s.status(400).json({error:"Une ligne de commande est manquante."});
+  const qty=submitted.get(key);
+  if(qty>line.quantity)return s.status(400).json({error:"La quantité préparée dépasse la quantité commandée pour "+line.nameSnapshot+"."});
+  line.quantityPrepared=qty;
+ }
+ await doc.save();await audit(q.user,"preparation_quantities","SalesOrder",doc._id,{lines:doc.lines.map(l=>({product:l.product,quantityOrdered:l.quantity,quantityPrepared:l.quantityPrepared}))});
+ s.json(doc);
+}catch(e){n(e);}});
 router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
  const next=q.body?.status,allowed={Envoyée:["En préparation","Annulée"],"En préparation":["Prête"],"Prête":["Livrée"]};
  const doc=await SalesOrder.findOne({_id:q.params.id,deletedAt:null});
