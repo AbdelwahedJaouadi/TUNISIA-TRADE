@@ -121,7 +121,7 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
 
 const taxValue=z.enum(["Taxable","Détaxé (0%)","Exonéré"]),qstTaxValue=z.enum(["Taxable","Détaxé (0%)","Exonéré","Détaxé temporaire (jusqu’au 14-02-2027)"]);
 router.patch("/products/tax-classification/batch",requireRole("admin"),async(q,s,n)=>{try{
- const p=z.object({items:z.array(z.object({id:z.string().regex(/^[a-f\\d]{24}$/i),gstCategory:taxValue,qstCategory:qstTaxValue})).min(1).max(500)}).safeParse(q.body);
+ const p=z.object({items:z.array(z.object({id:z.string().regex(/^[a-f\d]{24}$/i),gstCategory:taxValue,qstCategory:qstTaxValue})).min(1).max(500)}).safeParse(q.body);
  if(!p.success)return s.status(400).json({error:"Sélection ou classifications invalides."});
  const ids=p.data.items.map(x=>x.id);if(new Set(ids).size!==ids.length)return s.status(400).json({error:"Un produit est sélectionné plusieurs fois."});
  const existing=await Product.find({_id:{$in:ids}}).select("_id").lean();if(existing.length!==ids.length)return s.status(404).json({error:"Au moins un produit sélectionné n’existe plus. Rechargez la liste."});
