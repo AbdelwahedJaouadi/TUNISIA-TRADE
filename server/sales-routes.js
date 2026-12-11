@@ -52,7 +52,7 @@ router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
    if(!company||!(company.companyName||company.name||company.legalName)||!company.address||!company.city||!company.province||!company.postalCode||(!company.gstNumber&&!company.tpsNumber)||(!company.qstNumber&&!company.tvqNumber))
     return s.status(409).json({error:"Complétez les coordonnées légales et les numéros TPS/TVQ dans Paramètres > Entreprise et fiscalité avant d’émettre une facture."});
    const products=await Product.find({_id:{$in:prepared.map(l=>l.product)}}).select("_id taxCategory gstCategory qstCategory").lean();
-   const taxMap=new Map(products.map(p=>[String(p._id),{gst:p.gstCategory||p.taxCategory,qst:p.qstCategory||p.taxCategory}]));
+   const taxMap=new Map(products.map(p=>[String(p._id),{gst:p.gstCategory&&p.gstCategory!=="À configurer"?p.gstCategory:p.taxCategory,qst:p.qstCategory&&p.qstCategory!=="À configurer"?p.qstCategory:p.taxCategory}]));
    const validGst=["Taxable","Détaxé (0%)","Exonéré"],validQst=[...validGst,"Détaxé temporaire (jusqu’au 14-02-2027)"];
    const unclassified=prepared.filter(l=>!validGst.includes(taxMap.get(String(l.product))?.gst)||!validQst.includes(taxMap.get(String(l.product))?.qst));
    if(unclassified.length)return s.status(409).json({error:"Classification TPS ou TVQ manquante pour : "+unclassified.map(l=>l.nameSnapshot).join(", ")+". Ouvrez Classification fiscale et vérifiez les deux taxes."});
