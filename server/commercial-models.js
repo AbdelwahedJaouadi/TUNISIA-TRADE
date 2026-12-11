@@ -9,7 +9,7 @@ const invoiceLineSchema=new Schema({
  product:{type:Schema.Types.ObjectId,ref:"Product",default:null},referenceSnapshot:{type:String,default:""},
  nameSnapshot:{type:String,required:true},unitSnapshot:{type:String,default:""},quantityOrdered:{type:Number,required:true,min:0},
  quantityPrepared:{type:Number,required:true,min:0},unitPriceSnapshot:{type:Number,required:true,min:0},
- taxCategory:{type:String,enum:["Taxable","Détaxé (0%)","Exonéré"],required:true},lineSubtotal:{type:Number,required:true,min:0}
+ taxCategory:{type:String,enum:["Taxable","Détaxé (0%)","Exonéré"],required:false},gstCategory:{type:String,enum:["Taxable","Détaxé (0%)","Exonéré"],required:true},qstCategory:{type:String,enum:["Taxable","Détaxé (0%)","Exonéré"],required:true},lineSubtotal:{type:Number,required:true,min:0}
 });
 const invoiceSchema=new Schema({
  invoiceNumber:{type:String,required:true,unique:true},salesOrder:{type:Schema.Types.ObjectId,ref:"SalesOrder",required:true,unique:true},
