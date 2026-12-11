@@ -115,3 +115,5 @@
 .return-detail-section h3{font-size:13px;color:#a45a1b;margin:0 0 10px}
 .return-detail-section .prep-actions{background:transparent;padding:8px 0;margin:8px 0 0}
 @media(max-width:760px){.return-line{grid-template-columns:1fr 1fr;align-items:start}.return-line .cart-label{grid-column:1/-1}.return-line .return-amount{align-self:center}}
+
+.return-source-note{margin:0 0 8px;color:#8a6a50;font-size:9px;line-height:1.55}
