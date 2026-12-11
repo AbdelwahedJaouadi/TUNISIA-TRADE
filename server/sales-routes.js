@@ -53,7 +53,7 @@ router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
     return s.status(409).json({error:"Complétez les coordonnées légales et les numéros TPS/TVQ dans Paramètres > Entreprise et fiscalité avant d’émettre une facture."});
    const products=await Product.find({_id:{$in:prepared.map(l=>l.product)}}).select("_id taxCategory").lean();
    const taxMap=new Map(products.map(p=>[String(p._id),p.taxCategory]));
-   const unclassified=prepared.filter(l=>!["Taxable","Zéro coté","Exempt"].includes(taxMap.get(String(l.product))));
+   const unclassified=prepared.filter(l=>!["Taxable","Détaxé (0%)","Exonéré"].includes(taxMap.get(String(l.product))));
    if(unclassified.length)return s.status(409).json({error:"Classification fiscale manquante pour : "+unclassified.map(l=>l.nameSnapshot).join(", ")+". Configurez chaque produit dans Catalogue produits."});
    const lines=prepared.map(l=>({product:l.product,referenceSnapshot:l.referenceSnapshot,nameSnapshot:l.nameSnapshot,unitSnapshot:l.unitSnapshot,quantityOrdered:l.quantity,quantityPrepared:l.quantityPrepared,unitPriceSnapshot:l.unitPriceSnapshot,taxCategory:taxMap.get(String(l.product)),lineSubtotal:Math.round(Number(l.quantityPrepared)*Number(l.unitPriceSnapshot)*100)/100}));
    const subtotal=Math.round(lines.reduce((a,l)=>a+l.lineSubtotal,0)*100)/100;
