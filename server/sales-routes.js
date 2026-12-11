@@ -44,7 +44,7 @@ router.post("/sales-orders/:id/status",requireRole("admin"),async(q,s,n)=>{try{
  if(next==="En préparation"){for(const line of doc.lines){if(line.quantityPrepared===null||line.quantityPrepared===undefined)line.quantityPrepared=line.quantity;}await doc.save();}
  let invoice=null;
  if(next==="Prête"){
-  if(!doc.lines.length)return s.status(409).json({error:"La commande ne contient aucune ligne."});
+  if(!doc.lines.length&&!doc.returns?.length)return s.status(409).json({error:"La commande ne contient aucune vente ni aucun retour."});
   for(const line of doc.lines){if(line.quantityPrepared===null||line.quantityPrepared===undefined)line.quantityPrepared=line.quantity;}
   if(doc.lines.some(l=>Number(l.quantityPrepared)<0||Number(l.quantityPrepared)>Number(l.quantity)))return s.status(409).json({error:"Une quantité préparée ne peut pas être négative ni dépasser la quantité commandée."});
   const prepared=doc.lines.filter(l=>Number(l.quantityPrepared)>0);
