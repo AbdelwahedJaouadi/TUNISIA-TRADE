@@ -4,7 +4,7 @@ import {User,Product,Supplier,SupplierProduct,AuditLog} from "./models.js";
 import {CompanySettings} from "./commercial-models.js";
 import {createToken,hashPassword,verifyPassword,requireAuth,requireRole} from "./security.js";
 const router=Router(),email=z.string().email().max(254),pass=z.string().min(12).max(128);
-const product=z.object({salePrice:z.number().finite().min(0).optional(),reference:z.string().trim().min(1).max(60),name:z.string().trim().min(1).max(180),barcode:z.string().max(80).optional(),category:z.string().trim().min(1).max(100),brand:z.string().max(100).optional(),imageUrl:z.string().url().max(1000).or(z.literal("")).optional(),unit:z.string().trim().min(1).max(40),packageContent:z.string().max(100).optional(),originCountry:z.enum(["Tunisie","Maroc","Algérie","Autre"]).optional(),availability:z.enum(["Disponible","Épuisé","À vérifier"]).optional(),taxCategory:z.enum(["À configurer","Taxable","Détaxé (0%)","Exonéré"]).optional(),sourceUrl:z.string().url().max(1000).or(z.literal("")).optional(),priceCheckedAt:z.string().datetime().optional(),active:z.boolean().optional()});
+const product=z.object({salePrice:z.number().finite().min(0).optional(),reference:z.string().trim().min(1).max(60),name:z.string().trim().min(1).max(180),barcode:z.string().max(80).optional(),category:z.string().trim().min(1).max(100),brand:z.string().max(100).optional(),imageUrl:z.string().url().max(1000).or(z.literal("")).optional(),unit:z.string().trim().min(1).max(40),packageContent:z.string().max(100).optional(),originCountry:z.enum(["Tunisie","Maroc","Algérie","Autre"]).optional(),availability:z.enum(["Disponible","Épuisé","À vérifier"]).optional(),taxCategory:z.enum(["À configurer","Taxable","Détaxé (0%)","Exonéré"]).optional(),gstCategory:z.enum(["À configurer","Taxable","Détaxé (0%)","Exonéré"]).optional(),qstCategory:z.enum(["À configurer","Taxable","Détaxé (0%)","Exonéré"]).optional(),sourceUrl:z.string().url().max(1000).or(z.literal("")).optional(),priceCheckedAt:z.string().datetime().optional(),active:z.boolean().optional()});
 const supplier=z.object({code:z.string().trim().min(1).max(60),name:z.string().trim().min(1).max(180),contactName:z.string().max(120).optional(),email:z.string().email().max(254).or(z.literal("")).optional(),phone:z.string().max(50).optional(),address:z.string().max(250).optional(),city:z.string().max(100).optional(),country:z.string().max(100).optional(),paymentTerms:z.string().max(150).optional(),active:z.boolean().optional()});
 const pricing=z.object({supplier:z.string().regex(/^[a-f\d]{24}$/i),product:z.string().regex(/^[a-f\d]{24}$/i),unitPrice:z.number().finite().min(0),minimumQuantity:z.number().finite().min(0).optional()});
 const validate=schema=>(req,res,next)=>{const p=schema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Invalid input",details:p.error.flatten()});req.body=p.data;next();};
@@ -118,6 +118,18 @@ router.post("/catalog/import-zaytuna",requireRole("admin"),async(q,s,n)=>{
   s.json({sourceProducts:sourceProducts.length,variants,inserted:result.upsertedCount,updated:result.modifiedCount,totalProducts:total,withoutImage,soldOut,matchedExisting:usedExisting.size,auditWarning});
  }catch(e){console.error("Zaytuna catalog import failed:",e);s.status(502).json({error:"Zaytuna import failed",details:String(e?.message||e)});}
 });
+
+const taxValue=z.enum(["Taxable","Détaxé (0%)","Exonéré"]);
+router.patch("/products/tax-classification/batch",requireRole("admin"),async(q,s,n)=>{try{
+ const p=z.object({items:z.array(z.object({id:z.string().regex(/^[a-f\\d]{24}$/i),gstCategory:taxValue,qstCategory:taxValue})).min(1).max(500)}).safeParse(q.body);
+ if(!p.success)return s.status(400).json({error:"Sélection ou classifications invalides."});
+ const ids=p.data.items.map(x=>x.id);if(new Set(ids).size!==ids.length)return s.status(400).json({error:"Un produit est sélectionné plusieurs fois."});
+ const existing=await Product.find({_id:{$in:ids}}).select("_id").lean();if(existing.length!==ids.length)return s.status(404).json({error:"Au moins un produit sélectionné n’existe plus. Rechargez la liste."});
+ const ops=p.data.items.map(x=>({updateOne:{filter:{_id:x.id},update:{$set:{gstCategory:x.gstCategory,qstCategory:x.qstCategory,taxCategory:x.gstCategory}}}}));
+ const result=await Product.bulkWrite(ops,{ordered:true});
+ await AuditLog.create({actor:q.user._id,action:"bulk_tax_classification",entity:"Product",entityId:"batch",details:{count:ids.length,items:p.data.items}});
+ s.json({updated:result.modifiedCount+result.matchedCount-result.modifiedCount,count:ids.length});
+}catch(e){n(e);}});
 router.get("/products",async(q,s,n)=>{try{s.json(await Product.find().sort({name:1}).lean());}catch(e){n(e);}});
 router.post("/products",requireRole("admin","buyer"),validate(product),async(q,s,n)=>{try{const d=await Product.create(q.body);await audit(q.user,"create","Product",d._id,{reference:d.reference});s.status(201).json(d);}catch(e){n(e);}});
 router.patch("/products/:id",requireRole("admin","buyer"),validate(product.partial()),async(q,s,n)=>{try{const d=await Product.findByIdAndUpdate(q.params.id,q.body,{new:true,runValidators:true});if(!d)return s.status(404).json({error:"Product not found"});await audit(q.user,"update","Product",d._id,{fields:Object.keys(q.body)});s.json(d);}catch(e){n(e);}});
