@@ -183,3 +183,23 @@
  .main.order-mode .order-product-search{position:sticky;top:58px;z-index:2}
  .main.order-mode .order-summary{padding:11px}
 }
+
+
+/* Collapsible order recap: compact control at the upper-right */
+.main.order-mode .order-grid:has(.order-summary.is-collapsed){grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.main.order-mode .order-summary{align-self:start;min-width:0}
+.main.order-mode .order-summary-toggle{width:100%;display:flex;align-items:center;justify-content:flex-end;gap:10px;border:0;background:transparent;color:#314967;padding:3px 2px;cursor:pointer;text-align:right;font:800 12px Manrope,sans-serif}
+.main.order-mode .order-summary-toggle>span:first-child{white-space:nowrap}
+.main.order-mode .order-summary-count{font-size:9px;font-weight:800;color:#7654c0;background:#f0eaff;border-radius:20px;padding:5px 8px;white-space:nowrap}
+.main.order-mode .order-summary-chevron{width:23px;height:23px;display:grid;place-items:center;border-radius:6px;background:#edf3fb;color:#3b6fae;font-size:15px;line-height:1}
+.main.order-mode .order-summary.is-collapsed{width:max-content;max-width:100%;padding:9px 11px;border-color:#dce7f4;box-shadow:0 2px 8px #1b35530b}
+.main.order-mode .order-summary.is-open .order-summary-toggle{justify-content:space-between;padding-bottom:9px;border-bottom:1px solid #edf1f6;margin-bottom:7px}
+.main.order-mode .order-summary-content{min-width:0}
+@media(max-width:1100px){
+ .main.order-mode .order-grid:has(.order-summary.is-collapsed){grid-template-columns:minmax(0,1fr) auto}
+}
+@media(max-width:560px){
+ .main.order-mode .order-summary.is-collapsed{max-width:100%;padding:8px}
+ .main.order-mode .order-summary-toggle{gap:6px;font-size:11px}
+ .main.order-mode .order-summary-count{font-size:8px;padding:4px 6px}
+}
